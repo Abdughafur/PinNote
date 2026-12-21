@@ -1,65 +1,82 @@
-# PinNote
+<!-- Project logo -->
+<p align="center">
+  <img src="logo.png" alt="PinNote logo" width="160">
+</p>
 
-**A lightweight, local-first sticky notes application for Linux.**
+<h1 align="center">PinNote</h1>
 
-PinNote aims to bring the convenience of desktop sticky notes to Linux with a clean interface, fast startup, reliable autosaving, and a strong focus on keeping notes on the user's device.
+<p align="center">
+  <strong>Simple, lightweight sticky notes for the Linux desktop.</strong>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/platform-Linux-informational" alt="Linux">
+  <img src="https://img.shields.io/badge/status-early%20development-orange" alt="Early development">
+</p>
+
+PinNote is an open-source desktop sticky-notes application project. Its goal is to make capturing quick thoughts on Linux feel effortless: notes should be easy to create, stay within reach, and save reliably without requiring an account or a cloud service.
 
 > **Project status: Early development**
 >
-> This repository is currently a project starting point. The application is not implemented yet, and installable packages are not available. Features below describe the project goals, not completed functionality.
+> PinNote is currently at the project-foundation stage. The application is not yet implemented, and there are no installable packages or released binaries. The capabilities described below are planned goals, not features available today.
 
-## Project goals
+## Vision
 
-- Create and manage multiple independent sticky notes.
-- Keep notes available as desktop windows.
-- Save changes automatically and reliably.
-- Offer quick access to notes through search.
-- Support simple text formatting and customizable note colors.
-- Keep user data local by default.
-- Integrate naturally with Linux desktops.
-- Provide a straightforward Debian package (.deb) for supported Debian-based distributions.
+A good sticky note should stay out of the way. PinNote aims to provide a focused desktop utility that opens quickly, uses modest system resources, and keeps personal notes under the user’s control.
 
-## Design principles
+## Planned features
 
-- **Lightweight:** keep startup time, memory use, and background activity low.
-- **Local-first:** notes should work without an account or an internet connection.
-- **Reliable:** protect notes against accidental loss with careful autosave and database handling.
-- **Native integration:** respect Linux desktop conventions instead of forcing a web-app experience.
-- **Open source:** keep the implementation understandable, maintainable, and welcoming to contributors.
+- Create, edit, and remove independent sticky notes.
+- Keep notes in convenient floating desktop windows.
+- Save changes automatically and safely.
+- Find notes with quick search.
+- Choose note colors and use simple text formatting.
+- Store note data locally by default.
+- Integrate with Linux desktop environments.
+- Provide a native Debian package (.deb) for supported distributions.
+
+## Principles
+
+| Principle | What it means |
+| --- | --- |
+| **Lightweight** | Low startup overhead, modest memory use, and minimal background activity. |
+| **Local-first** | No account or internet connection should be required for everyday note-taking. |
+| **Reliable** | Autosave, careful storage handling, and recovery-oriented testing help protect notes. |
+| **Native** | Follow Linux desktop conventions rather than wrapping a web application. |
+| **Open source** | Keep the code understandable, maintainable, and welcoming to contributions. |
 
 ## Planned technology
 
 | Area | Technology |
 | --- | --- |
 | Language | C++20 |
-| Desktop UI | Qt 6 Widgets |
+| Desktop interface | Qt 6 Widgets |
 | Build system | CMake + Ninja |
-| Local storage | SQLite |
-| Testing | GoogleTest |
+| Local database | SQLite |
+| Tests | GoogleTest |
 | Packaging | Debian packaging (.deb) |
 
-The initial development target is Linux desktop environments, with X11/Xfce as an early integration target. Wayland support and behavior across other desktop environments will be evaluated as development progresses.
+The initial target is Linux desktop environments, with X11/Xfce as an early integration target. Wayland and other desktop environments will be evaluated as development progresses.
 
 ## Roadmap
 
-The roadmap is intentionally incremental:
-
-- [ ] Research sticky-note workflows and document expected behavior.
+- [ ] Research common sticky-note workflows and define expected behavior.
 - [ ] Establish the application architecture and development environment.
 - [ ] Implement note creation, editing, deletion, and persistence.
-- [ ] Add reliable autosave and recovery tests.
+- [ ] Add autosave and recovery tests.
 - [ ] Implement floating note windows and desktop integration.
-- [ ] Add search, colors, and basic text formatting.
-- [ ] Test on supported Linux desktop environments.
-- [ ] Build and validate installable .deb packages.
+- [ ] Add search, note colors, and basic formatting.
+- [ ] Test across supported Linux desktop environments.
+- [ ] Build and validate Debian packages.
 - [ ] Prepare the first public release.
 
 ## Development
 
-The source code and build instructions will be added as the implementation takes shape. Until then, there is no application binary or install command to provide.
+Development instructions will be added when the initial source tree and build system are in place. There is currently no application binary or installation command.
 
-Contributions, bug reports, and thoughtful feature suggestions will be welcome once the initial project structure is in place.
+Bug reports, thoughtful feature suggestions, and contributions will be welcome as the project takes shape.
 
 ## License
 
-PinNote is distributed under the [MIT License](LICENSE).
+PinNote is released under the [MIT License](LICENSE).
