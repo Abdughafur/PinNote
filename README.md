@@ -12,7 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platform-Linux-informational" alt="Linux">
-  <img src="https://img.shields.io/badge/status-0.2.0-orange" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/status-0.2.1-orange" alt="Version 0.2.1">
 </p>
 
 PinNote is a native C++/Qt 6 sticky-notes application. Each note is an independent
@@ -28,20 +28,24 @@ network, no browser engine.
 - Pin a note above other windows.
 - Minimize and restore each note.
 - Search all notes from the main window.
+- Right-click a note in the list to open, pin or delete it.
+- Settings window with light and dark mode and optional removal of empty notes.
+- Tag accent strip at the top of every note window.
 - Seven note tags, each with its own color: red, orange, yellow, green, blue,
   purple, gray.
-- Light and dark themes.
 - Command line tools that share the same database. Open windows update at once.
-- Local SQLite storage in `~/.local/share/pinnote/`.
-- Keyboard shortcuts: `Ctrl+N` (new note), `Ctrl+F` (search), `Ctrl+P` (pin),
-  `Ctrl+W` (close note), `Delete` (delete selected note).
+- Private local SQLite storage in `~/.local/share/pinnote/`. The folder is
+  readable only by you (`0700`), the database and its journal files too (`0600`).
+- Keyboard shortcuts: `Ctrl+N` (new note), `Ctrl+F` (search), `Ctrl+,`
+  (settings), `Ctrl+P` (pin), `Ctrl+W` (close note), `Delete` (delete selected
+  note).
 
 ## Install
 
-Download or build `pinnote_0.2.0_amd64.deb`, then run:
+Download or build `pinnote_0.2.1_amd64.deb`, then run:
 
 ```bash
-sudo apt install ./pinnote_0.2.0_amd64.deb
+sudo apt install ./pinnote_0.2.1_amd64.deb
 ```
 
 Start the application from the application menu (**PinNote**) or from a terminal:
@@ -53,9 +57,20 @@ pinnote
 Remove the package with `sudo apt remove pinnote`. Your notes stay in
 `~/.local/share/pinnote/` and are not deleted.
 
-Notes made with PinNote 0.1.0 stay valid. PinNote 0.2.0 upgrades the database file
-on first start, and older colors map to tags (peach → orange, mint → green,
+Notes made with PinNote 0.1.0 and 0.2.0 stay valid. PinNote upgrades the database
+file on first start. Older colors map to tags (peach → orange, mint → green,
 sky → blue, lilac → purple, rose → red).
+
+## Settings
+
+Open **Settings** in the main window, or press `Ctrl+,`.
+
+- **Appearance**: light mode or dark mode. The change applies at once and is
+  remembered after a restart.
+- **Note management**: *Automatically delete empty notes*. It is off by default.
+  When it is on, a note with no text or only spaces is removed when it closes.
+  Notes you have open, notes just created and notes that existed before you
+  turned the option on are kept. PinNote asks before it turns the option on.
 
 ## Command line
 
@@ -125,7 +140,7 @@ Build the Debian package with:
 cmake --build build --target package
 ```
 
-The file appears as `build/pinnote_0.2.0_amd64.deb`.
+The file appears as `build/pinnote_0.2.1_amd64.deb`.
 
 More detail: [docs/BUILD.md](docs/BUILD.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -136,11 +151,12 @@ More detail: [docs/BUILD.md](docs/BUILD.md) and
 src/core/       data directory and file paths
 src/models/     Note value type
 src/tags/       tag registry: ids, labels and colors
-src/database/   SQLite schema, upgrade and queries
-src/services/   NoteService, error handling and change signals
+src/database/   SQLite schema, upgrade, queries and file permissions
+src/services/   NoteService, empty note cleanup, error handling
+src/settings/   user preferences in QSettings
 src/ipc/        local socket that tells a running GUI about CLI changes
 src/cli/        pn, pn-new, pn-help commands and help text
-src/ui/         main window, note window, themes
+src/ui/         main window, note window, settings window, themes
 include/        public headers
 resources/      stylesheet and icon
 tests/          Qt Test suites run by CTest
@@ -163,6 +179,10 @@ docs/           build and architecture notes
 ## Limitations
 
 - Notes contain plain text. Images and rich text are not supported.
+- The tag color shows in the note body and in the accent strip. Linux window
+  managers control the native title bar, so PinNote does not recolor it. Some
+  desktops ignore application attempts to tint decorations, and PinNote keeps
+  the native decorations on purpose.
 - Search is case-insensitive for ASCII letters only.
 - One running GUI instance is expected. Two instances share the file safely, but
   they do not merge edits to the same note.

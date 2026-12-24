@@ -152,6 +152,49 @@ QToolTip {
     border-radius: 5px;
 }
 
+QDialog#SettingsDialog {
+    background-color: @bg@;
+}
+
+QLabel#SettingsTitle {
+    font-size: 18px;
+    font-weight: 600;
+}
+
+QLabel#SectionTitle {
+    color: @muted@;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+QLabel#SectionHint {
+    color: @muted@;
+    font-size: 12px;
+}
+
+QRadioButton, QCheckBox {
+    spacing: 8px;
+    padding: 3px 0;
+}
+
+QRadioButton::indicator, QCheckBox::indicator {
+    width: 15px;
+    height: 15px;
+}
+
+QPushButton#SecondaryButton {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+    padding: 7px 16px;
+    color: @text@;
+}
+
+QPushButton#SecondaryButton:hover {
+    background-color: @surfaceAlt@;
+}
+
 QMessageBox {
     background-color: @surface@;
 }

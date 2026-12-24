@@ -24,6 +24,15 @@ class NoteWindow : public QWidget
     qint64 noteId() const { return m_note.id; }
     void focusEditor();
 
+    /// True while the editor holds text or a tag that is not stored yet.
+    bool hasUnsavedChanges() const { return m_dirty; }
+
+    /// Save at once. Returns true when the note no longer has unsaved changes.
+    bool flush();
+
+    /// Close without saving or asking. The note was deleted in storage.
+    void closeAfterDelete();
+
     /// Take the stored note after another process changed it. Text the user is
     /// still editing stays in the editor.
     void reloadFromStorage(const Note& note);
@@ -57,6 +66,7 @@ class NoteWindow : public QWidget
     Note m_note;
 
     QPlainTextEdit* m_editor = nullptr;
+    QWidget* m_accentBar = nullptr;
     QToolButton* m_tagButton = nullptr;
     QToolButton* m_pinButton = nullptr;
     QToolButton* m_menuButton = nullptr;
@@ -66,6 +76,7 @@ class NoteWindow : public QWidget
     bool m_dirty = false;
     bool m_ready = false;
     bool m_animated = false;
+    bool m_deleted = false;
 };
 
 } // namespace pinnote

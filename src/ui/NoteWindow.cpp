@@ -93,6 +93,15 @@ void NoteWindow::buildUi()
     root->setContentsMargins(16, 12, 16, 12);
     root->setSpacing(8);
 
+    // Accent strip in the note tag color. Linux window managers do not let an
+    // application tint native decorations, so this strip is the reliable place
+    // for the tag accent. It follows every tag change at once.
+    m_accentBar = new QWidget(this);
+    m_accentBar->setObjectName(QStringLiteral("NoteAccent"));
+    m_accentBar->setFixedHeight(4);
+    m_accentBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    root->addWidget(m_accentBar);
+
     auto* toolbar = new QWidget(this);
     toolbar->setObjectName(QStringLiteral("NoteToolbar"));
     auto* bar = new QHBoxLayout(toolbar);
@@ -119,8 +128,9 @@ void NoteWindow::buildUi()
     bar->addWidget(m_pinButton);
 
     m_menuButton = new QToolButton(toolbar);
-    m_menuButton->setObjectName(QStringLiteral("NoteTool"));
+    m_menuButton->setObjectName(QStringLiteral("NoteMenuButton"));
     m_menuButton->setText(QStringLiteral("..."));
+    m_menuButton->setArrowType(Qt::NoArrow);
     m_menuButton->setCursor(Qt::PointingHandCursor);
     m_menuButton->setPopupMode(QToolButton::InstantPopup);
     m_menuButton->setToolTip(tr("More actions"));
@@ -163,12 +173,19 @@ void NoteWindow::applyTheme()
     setStyleSheet(QStringLiteral(R"(
 #NoteWindow { background-color: %1; }
 #NoteToolbar { background: transparent; }
-QToolButton#NoteTool {
+QWidget#NoteAccent { background-color: %6; border-radius: 2px; }
+QToolButton#NoteTool, QToolButton#NoteMenuButton {
     color: %2; background: transparent; border: none; border-radius: 7px;
     padding: 3px 7px; font-size: 11px; font-weight: 600;
 }
-QToolButton#NoteTool:hover { background: rgba(%3, %4, %5, 38); }
+QToolButton#NoteTool:hover, QToolButton#NoteMenuButton:hover {
+    background: rgba(%3, %4, %5, 38);
+}
 QToolButton#NoteTool:checked { background: rgba(%3, %4, %5, 92); }
+QToolButton#NoteMenuButton::menu-indicator { image: none; width: 0px; height: 0px; }
+QToolButton#NoteTool:focus, QToolButton#NoteMenuButton:focus {
+    border: 1px solid rgba(%3, %4, %5, 120);
+}
 QPlainTextEdit#NoteEditor {
     background: transparent; border: none; color: %2; font-size: 14px;
     selection-background-color: rgba(%3, %4, %5, 85); selection-color: %2;
@@ -178,7 +195,8 @@ QLabel#NoteStatus { color: %2; font-size: 11px; }
                       .arg(background.name(), foreground.name())
                       .arg(foreground.red())
                       .arg(foreground.green())
-                      .arg(foreground.blue()));
+                      .arg(foreground.blue())
+                      .arg(swatch.name()));
 
     if (m_tagButton) {
         m_tagButton->setStyleSheet(
@@ -225,8 +243,22 @@ void NoteWindow::onTextChanged()
 void NoteWindow::markDirty()
 {
     m_dirty = true;
-    if (!m_saveTimer->isActive())
-        m_saveTimer->start();
+    // Debounce: every new edit restarts the wait, so a fast typist causes one
+    // write at the end instead of one write per keystroke.
+    m_saveTimer->start();
+}
+
+bool NoteWindow::flush()
+{
+    m_saveTimer->stop();
+    saveNow();
+    return !m_dirty;
+}
+
+void NoteWindow::closeAfterDelete()
+{
+    m_deleted = true;
+    close();
 }
 
 void NoteWindow::saveNow()
@@ -343,9 +375,10 @@ void NoteWindow::focusEditor()
 
 void NoteWindow::closeEvent(QCloseEvent* event)
 {
-    saveNow();
+    if (!m_deleted)
+        saveNow();
 
-    if (m_dirty) {
+    if (m_dirty && !m_deleted) {
         const auto answer = QMessageBox::warning(
             this, tr("PinNote"),
             tr("This note could not be saved.\n%1\n\nClose it anyway?").arg(m_service.lastError()),

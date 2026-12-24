@@ -1,5 +1,6 @@
 #include "pinnote/services/NoteService.h"
 
+#include "pinnote/database/DatabaseError.h"
 #include "pinnote/tags/TagRegistry.h"
 
 #include <QSignalSpy>
@@ -28,6 +29,9 @@ class TestNoteService : public QObject
     void appliesEveryTag();
     void rejectsUnknownTag();
     void changesTextAndTagOnly();
+    void changesTextAndTagInOneCall();
+    void reportsStorageErrorsInsteadOfEmptyResults();
+    void pinsAndUnpins();
 
   private:
     std::unique_ptr<QTemporaryDir> m_dir;
@@ -164,6 +168,54 @@ void TestNoteService::changesTextAndTagOnly()
     QCOMPARE(m_service->note(created.id)->tag, QStringLiteral("red"));
 
     QVERIFY(!m_service->setNoteText(999, QStringLiteral("nowhere")));
+    QVERIFY(m_service->hasError());
+}
+
+void TestNoteService::changesTextAndTagInOneCall()
+{
+    const Note created = m_service->createNote(QStringLiteral("before"), QStringLiteral("gray"));
+
+    QVERIFY(m_service->changeNote(created.id, QStringLiteral("after"), QStringLiteral("blue")));
+    QCOMPARE(m_service->note(created.id)->body, QStringLiteral("after"));
+    QCOMPARE(m_service->note(created.id)->tag, QStringLiteral("blue"));
+    QVERIFY(!m_service->hasError());
+
+    // An unknown tag rejects the whole request, so the text stays too.
+    QVERIFY(!m_service->changeNote(created.id, QStringLiteral("lost"), QStringLiteral("pink")));
+    QVERIFY(m_service->hasError());
+    QCOMPARE(m_service->note(created.id)->body, QStringLiteral("after"));
+    QCOMPARE(m_service->note(created.id)->tag, QStringLiteral("blue"));
+
+    QVERIFY(!m_service->changeNote(9999, QStringLiteral("nowhere")));
+    QVERIFY(m_service->hasError());
+}
+
+void TestNoteService::reportsStorageErrorsInsteadOfEmptyResults()
+{
+    // An empty database is not an error.
+    QVERIFY(m_service->notes().isEmpty());
+    QCOMPARE(m_service->noteCount(), 0);
+    QVERIFY(m_service->searchNotes(QStringLiteral("nothing")).isEmpty());
+    QVERIFY(!m_service->hasError());
+
+    // A database that cannot be opened fails loudly at construction.
+    QVERIFY_EXCEPTION_THROWN(NoteService(QStringLiteral("/dev/null/pinnote/notes.db")),
+                             DatabaseError);
+}
+
+void TestNoteService::pinsAndUnpins()
+{
+    const Note note = m_service->createNote(QStringLiteral("pin me"));
+    QSignalSpy spy(m_service.get(), &NoteService::noteUpdated);
+
+    QVERIFY(m_service->setNotePinned(note.id, true));
+    QVERIFY(m_service->note(note.id)->pinned);
+    QCOMPARE(spy.count(), 1);
+
+    QVERIFY(m_service->setNotePinned(note.id, false));
+    QVERIFY(!m_service->note(note.id)->pinned);
+
+    QVERIFY(!m_service->setNotePinned(4242, true));
     QVERIFY(m_service->hasError());
 }
 

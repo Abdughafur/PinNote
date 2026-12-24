@@ -1,9 +1,12 @@
 #include "pinnote/services/NoteService.h"
 #include "pinnote/ui/NoteWindow.h"
 
+#include <QLabel>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QtTest>
 
 #include <memory>
@@ -22,6 +25,10 @@ class TestNoteWindow : public QObject
     void takesTextAndTagFromStorage();
     void keepsUnsavedTextOnReload();
     void takesTheNewTagOnReload();
+    void debouncesSaving();
+    void showsOnlyThreeDotsInTheMenu();
+    void updatesTheAccentWithTheTag();
+    void keepsTextWhenTheNoteIsGone();
 
   private:
     std::unique_ptr<QTemporaryDir> m_dir;
@@ -83,6 +90,82 @@ void TestNoteWindow::takesTheNewTagOnReload()
     window.reloadFromStorage(changed);
 
     QVERIFY(window.styleSheet().toLower().contains(QStringLiteral("#e5e2dc")));
+}
+
+void TestNoteWindow::debouncesSaving()
+{
+    const Note stored = m_service->createNote(QStringLiteral("start"));
+    NoteWindow window(*m_service, stored);
+
+    auto* editor = window.findChild<QPlainTextEdit*>(QStringLiteral("NoteEditor"));
+    QVERIFY(editor);
+
+    editor->setPlainText(QStringLiteral("a"));
+    QTest::qWait(120);
+    editor->setPlainText(QStringLiteral("ab"));
+    QTest::qWait(120);
+    editor->setPlainText(QStringLiteral("abc"));
+
+    // Every edit restarted the timer, so nothing is stored yet.
+    QVERIFY(window.hasUnsavedChanges());
+    QCOMPARE(m_service->note(stored.id)->body, QStringLiteral("start"));
+
+    QTRY_COMPARE_WITH_TIMEOUT(m_service->note(stored.id)->body, QStringLiteral("abc"), 4000);
+    QVERIFY(!window.hasUnsavedChanges());
+    QVERIFY(window.flush());
+}
+
+void TestNoteWindow::showsOnlyThreeDotsInTheMenu()
+{
+    const Note stored = m_service->createNote(QStringLiteral("menu"));
+    NoteWindow window(*m_service, stored);
+
+    auto* button = window.findChild<QToolButton*>(QStringLiteral("NoteMenuButton"));
+    QVERIFY(button);
+    QCOMPARE(button->text(), QStringLiteral("..."));
+    QCOMPARE(button->arrowType(), Qt::NoArrow);
+    QVERIFY(button->menu());
+    QCOMPARE(button->menu()->actions().size(), 3);
+}
+
+void TestNoteWindow::updatesTheAccentWithTheTag()
+{
+    const Note stored = m_service->createNote(QStringLiteral("accent"), QStringLiteral("red"));
+    NoteWindow window(*m_service, stored);
+
+    QVERIFY(window.findChild<QWidget*>(QStringLiteral("NoteAccent")));
+    QVERIFY(window.styleSheet().toLower().contains(QStringLiteral("#c2698b")));
+
+    Note changed = stored;
+    changed.tag = QStringLiteral("green");
+    window.reloadFromStorage(changed);
+
+    QVERIFY(window.styleSheet().toLower().contains(QStringLiteral("#5fa37a")));
+    QVERIFY(!window.styleSheet().toLower().contains(QStringLiteral("#c2698b")));
+}
+
+void TestNoteWindow::keepsTextWhenTheNoteIsGone()
+{
+    const Note stored = m_service->createNote(QStringLiteral("lost"));
+
+    // The window deletes itself on close, so it lives on the heap.
+    auto* window = new NoteWindow(*m_service, stored);
+    auto* editor = window->findChild<QPlainTextEdit*>(QStringLiteral("NoteEditor"));
+    auto* status = window->findChild<QLabel*>(QStringLiteral("NoteStatus"));
+    QVERIFY(editor);
+    QVERIFY(status);
+
+    QVERIFY(m_service->deleteNote(stored.id));
+    editor->setPlainText(QStringLiteral("still here"));
+
+    QVERIFY(!window->flush());
+    QVERIFY(window->hasUnsavedChanges());
+    QCOMPARE(editor->toPlainText(), QStringLiteral("still here"));
+    QVERIFY(!status->text().isEmpty());
+
+    // Close without a save prompt: the note is already deleted.
+    window->closeAfterDelete();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
 
 QTEST_MAIN(TestNoteWindow)

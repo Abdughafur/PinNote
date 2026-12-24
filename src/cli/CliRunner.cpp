@@ -102,6 +102,9 @@ int runList(const QStringList& arguments)
     }
 
     const QVector<Note> notes = service->notes();
+    if (service->hasError())
+        return reportServiceError(*service);
+
     if (notes.isEmpty()) {
         writeOut(QStringLiteral("No notes.\n"));
         return Success;
@@ -186,17 +189,19 @@ int runSet(const QStringList& arguments)
         return DatabaseFailure;
     }
 
-    if (!service->note(id)) {
+    const auto stored = service->note(id);
+    if (!stored) {
+        if (service->hasError())
+            return reportServiceError(*service);
         writeErr(QStringLiteral("Error: Note %1 was not found.\n").arg(id));
         return NoteNotFound;
     }
 
-    bool changed = true;
-    if (hasTag && !service->setNoteTag(id, tag))
-        changed = false;
-    if (changed && hasText && !service->setNoteText(id, text))
-        changed = false;
-    if (!changed)
+    // Both changes go through one transaction, so the note never keeps only
+    // half of a requested change.
+    const std::optional<QString> newText = hasText ? std::optional<QString>(text) : std::nullopt;
+    const std::optional<QString> newTag = hasTag ? std::optional<QString>(tag) : std::nullopt;
+    if (!service->changeNote(id, newText, newTag))
         return reportServiceError(*service);
 
     const auto updated = service->note(id);
@@ -245,6 +250,8 @@ int runDelete(const QStringList& arguments)
 
     const auto note = service->note(id);
     if (!note) {
+        if (service->hasError())
+            return reportServiceError(*service);
         writeErr(QStringLiteral("Error: Note %1 was not found.\n").arg(id));
         return NoteNotFound;
     }

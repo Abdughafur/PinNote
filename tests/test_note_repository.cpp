@@ -2,6 +2,7 @@
 #include "pinnote/database/NoteRepository.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -33,6 +34,10 @@ class TestNoteRepository : public QObject
     void reportsMissingNote();
     void rejectsUnknownTag();
     void migratesLegacyColorColumn();
+    void changesTextAndTagInOneTransaction();
+    void refusesAChangeWithAnUnknownTag();
+    void storesThePinnedState();
+    void protectsTheDatabaseFile();
 
   private:
     QString freshDatabasePath();
@@ -293,6 +298,79 @@ void TestNoteRepository::migratesLegacyColorColumn()
     migrated->initialize();
     QCOMPARE(migrated->noteCount(), 2);
     migrated.reset();
+}
+
+void TestNoteRepository::changesTextAndTagInOneTransaction()
+{
+    Note note;
+    note.body = QStringLiteral("original");
+    note.tag = QStringLiteral("yellow");
+    const qint64 id = m_repository->createNote(note);
+
+    QVERIFY(m_repository->changeNote(id, QStringLiteral("changed"), QStringLiteral("blue")));
+    auto stored = m_repository->findNote(id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->body, QStringLiteral("changed"));
+    QCOMPARE(stored->tag, QStringLiteral("blue"));
+
+    // A null value leaves that field untouched.
+    QVERIFY(m_repository->changeNote(id, std::nullopt, QStringLiteral("red")));
+    stored = m_repository->findNote(id);
+    QCOMPARE(stored->body, QStringLiteral("changed"));
+    QCOMPARE(stored->tag, QStringLiteral("red"));
+
+    QVERIFY(m_repository->changeNote(id, QStringLiteral("text only"), std::nullopt));
+    stored = m_repository->findNote(id);
+    QCOMPARE(stored->body, QStringLiteral("text only"));
+    QCOMPARE(stored->tag, QStringLiteral("red"));
+
+    QVERIFY(!m_repository->changeNote(4242, QStringLiteral("nowhere"), QStringLiteral("gray")));
+    QVERIFY(!m_repository->changeNote(-1, QStringLiteral("nowhere"), std::nullopt));
+}
+
+void TestNoteRepository::refusesAChangeWithAnUnknownTag()
+{
+    Note note;
+    note.body = QStringLiteral("untouched");
+    note.tag = QStringLiteral("green");
+    const qint64 id = m_repository->createNote(note);
+
+    // The bad tag is rejected before the transaction starts, so the text change
+    // is not written on its own.
+    QVERIFY_EXCEPTION_THROWN(
+        m_repository->changeNote(id, QStringLiteral("new text"), QStringLiteral("pink")),
+        DatabaseError);
+
+    const auto stored = m_repository->findNote(id);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->body, QStringLiteral("untouched"));
+    QCOMPARE(stored->tag, QStringLiteral("green"));
+}
+
+void TestNoteRepository::storesThePinnedState()
+{
+    Note note;
+    note.body = QStringLiteral("pin test");
+    const qint64 id = m_repository->createNote(note);
+    QVERIFY(!m_repository->findNote(id)->pinned);
+
+    QVERIFY(m_repository->setNotePinned(id, true));
+    QVERIFY(m_repository->findNote(id)->pinned);
+    QCOMPARE(m_repository->findNote(id)->body, QStringLiteral("pin test"));
+
+    QVERIFY(m_repository->setNotePinned(id, false));
+    QVERIFY(!m_repository->findNote(id)->pinned);
+
+    QVERIFY(!m_repository->setNotePinned(4242, true));
+}
+
+void TestNoteRepository::protectsTheDatabaseFile()
+{
+    const QFile::Permissions permissions = QFileInfo(freshDatabasePath()).permissions();
+    QVERIFY(permissions.testFlag(QFile::ReadOwner));
+    QVERIFY(permissions.testFlag(QFile::WriteOwner));
+    QVERIFY(!permissions.testFlag(QFile::ReadGroup));
+    QVERIFY(!permissions.testFlag(QFile::ReadOther));
 }
 
 QTEST_GUILESS_MAIN(TestNoteRepository)

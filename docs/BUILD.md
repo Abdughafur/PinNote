@@ -33,8 +33,9 @@ ctest --test-dir build --output-on-failure
 
 The suites run against temporary databases and use `QT_QPA_PLATFORM=offscreen`,
 so no display is needed. They cover the repository, the service, the tag
-registry, the CLI tools, the socket, and an open hub window that follows CLI
-changes.
+registry, the CLI tools, the socket, an open hub window that follows CLI changes,
+the note window debounce and save failure, the right-click menu, and the settings
+including the empty note cleanup.
 
 ## Debian package
 
@@ -42,21 +43,24 @@ changes.
 cmake --build build --target package
 ```
 
-The package is written to `build/pinnote_0.2.0_amd64.deb`. If you want it in the
+The package is written to `build/pinnote_0.2.1_amd64.deb`. If you want it in the
 project root, copy it there.
 
-File modes in the package are set explicitly by the install rules, so the
-package always contains:
+File modes come from the install rules. The post-install step fixes the modes of
+the exact files and directories that PinNote installs and never touches the rest
+of the install prefix:
 
-- directories: `755`
+- PinNote directories: `755`
 - `/usr/bin/pinnote`, `/usr/bin/pn`, `/usr/bin/pn-new`, `/usr/bin/pn-help`: `755`
-- every other file: `644`
+- every other PinNote file: `644`
+
+Unrelated system files under `/usr` keep their own permissions.
 
 Check the result:
 
 ```bash
-dpkg-deb -I build/pinnote_0.2.0_amd64.deb
-dpkg-deb -c build/pinnote_0.2.0_amd64.deb
+dpkg-deb -I build/pinnote_0.2.1_amd64.deb
+dpkg-deb -c build/pinnote_0.2.1_amd64.deb
 ```
 
 If the checkout sits on a drive that cannot store UNIX modes (FAT, exFAT, or an
@@ -81,16 +85,23 @@ The package installs:
 | `/usr/share/applications/pinnote.desktop` | menu entry |
 | `/usr/share/icons/hicolor/.../apps/pinnote.png` | PNG icons |
 | `/usr/share/icons/hicolor/scalable/apps/pinnote.svg` | scalable icon |
-| `/usr/share/doc/pinnote/` | README and license |
+| `/usr/share/doc/pinnote/` | README, changelog and license |
 
 Install and remove:
 
 ```bash
-sudo apt install ./pinnote_0.2.0_amd64.deb
+sudo apt install ./pinnote_0.2.1_amd64.deb
 sudo apt remove pinnote
 ```
 
-Removing the package never deletes `~/.local/share/pinnote/`.
+Removing the package never deletes `~/.local/share/pinnote/`. The settings file
+in `~/.config/PinNote/pinnote.conf` also stays.
+
+## Data permissions
+
+PinNote creates `~/.local/share/pinnote/` with mode `0700`. The database and its
+`-wal` and `-shm` files get mode `0600` whenever PinNote opens or writes them, so
+other users on the machine cannot read your notes.
 
 ## Data location
 

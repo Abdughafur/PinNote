@@ -1,7 +1,10 @@
 #include "pinnote/ui/HubWindow.h"
 
+#include "pinnote/services/NoteCleanupService.h"
 #include "pinnote/services/NoteService.h"
+#include "pinnote/settings/AppSettings.h"
 #include "pinnote/ui/NoteWindow.h"
+#include "pinnote/ui/SettingsDialog.h"
 #include "pinnote/ui/ThemeManager.h"
 
 #include <QAbstractItemView>
@@ -15,11 +18,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScreen>
+#include <QSet>
 #include <QShortcut>
 #include <QStyledItemDelegate>
 #include <QTimer>
@@ -181,14 +186,14 @@ HubWindow::HubWindow(NoteService& service, QWidget* parent)
     connect(&m_service, &NoteService::noteUpdated, this, &HubWindow::scheduleRefresh);
     connect(&m_service, &NoteService::noteRemoved, this, &HubWindow::scheduleRefresh);
     connect(&m_service, &NoteService::errorOccurred, this, &HubWindow::showError);
-    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] {
-        m_themeButton->setText(ThemeManager::instance().isDark() ? tr("Light theme")
-                                                                 : tr("Dark theme"));
-        m_list->viewport()->update();
-    });
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this] { m_list->viewport()->update(); });
 
     auto* newShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+N")), this);
     connect(newShortcut, &QShortcut::activated, this, &HubWindow::createNote);
+
+    auto* settingsShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+,")), this);
+    connect(settingsShortcut, &QShortcut::activated, this, &HubWindow::openSettings);
 
     auto* findShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+F")), this);
     connect(findShortcut, &QShortcut::activated, this, [this] {
@@ -200,6 +205,7 @@ HubWindow::HubWindow(NoteService& service, QWidget* parent)
     connect(deleteShortcut, &QShortcut::activated, this, &HubWindow::onDeleteSelected);
 
     refresh();
+    runEmptyNoteCleanup();
 }
 
 HubWindow::~HubWindow() = default;
@@ -237,8 +243,10 @@ void HubWindow::buildUi()
     m_list->setItemDelegate(new NoteItemDelegate(m_list));
     m_list->setMouseTracking(true);
     m_list->viewport()->setAttribute(Qt::WA_Hover, true);
+    m_list->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_list, &QListWidget::itemActivated, this, &HubWindow::onItemActivated);
     connect(m_list, &QListWidget::itemDoubleClicked, this, &HubWindow::onItemActivated);
+    connect(m_list, &QListWidget::customContextMenuRequested, this, &HubWindow::onListContextMenu);
     root->addWidget(m_list, 1);
 
     m_empty = new QLabel(central);
@@ -273,17 +281,16 @@ QWidget* HubWindow::buildHeader()
     titles->addWidget(title);
     titles->addWidget(subtitle);
 
-    m_themeButton = new QToolButton(header);
-    m_themeButton->setObjectName(QStringLiteral("GhostButton"));
-    m_themeButton->setCursor(Qt::PointingHandCursor);
-    m_themeButton->setToolTip(tr("Switch between light and dark theme"));
-    m_themeButton->setText(ThemeManager::instance().isDark() ? tr("Light theme")
-                                                             : tr("Dark theme"));
-    connect(m_themeButton, &QToolButton::clicked, this, &HubWindow::onThemeToggled);
+    m_settingsButton = new QToolButton(header);
+    m_settingsButton->setObjectName(QStringLiteral("GhostButton"));
+    m_settingsButton->setCursor(Qt::PointingHandCursor);
+    m_settingsButton->setToolTip(tr("Settings (Ctrl+,)"));
+    m_settingsButton->setText(tr("Settings"));
+    connect(m_settingsButton, &QToolButton::clicked, this, &HubWindow::openSettings);
 
     row->addWidget(logo);
     row->addLayout(titles, 1);
-    row->addWidget(m_themeButton, 0, Qt::AlignVCenter);
+    row->addWidget(m_settingsButton, 0, Qt::AlignVCenter);
 
     return header;
 }
@@ -353,8 +360,11 @@ void HubWindow::openNote(qint64 id)
     }
 
     const auto stored = m_service.note(id);
-    if (!stored)
+    if (!stored) {
+        if (m_service.hasError())
+            showError(m_service.lastError());
         return;
+    }
     openNoteWindow(*stored);
 }
 
@@ -375,6 +385,14 @@ void HubWindow::refresh()
 {
     const QString term = m_search ? m_search->text().trimmed() : QString();
     const QVector<Note> notes = term.isEmpty() ? m_service.notes() : m_service.searchNotes(term);
+
+    // A storage failure must not look like an empty store: keep the list that
+    // is already on screen and tell the user what happened.
+    if (m_service.hasError()) {
+        showError(m_service.lastError());
+        return;
+    }
+
     const qint64 selected = selectedId();
 
     m_list->clear();
@@ -460,39 +478,166 @@ qint64 HubWindow::selectedId() const
     return m_list->currentItem()->data(IdRole).toLongLong();
 }
 
-void HubWindow::onDeleteSelected()
+void HubWindow::onListContextMenu(const QPoint& pos)
 {
-    const qint64 id = selectedId();
+    QListWidgetItem* item = m_list->itemAt(pos);
+    if (!item)
+        return;
+
+    // A right click works on the note under the pointer, so it becomes current.
+    m_list->setCurrentItem(item);
+    m_list->setFocus();
+
+    const qint64 id = item->data(IdRole).toLongLong();
     if (id <= 0)
         return;
 
+    QMenu* menu = createNoteMenu(id);
+    connect(menu, &QMenu::aboutToHide, menu, &QMenu::deleteLater);
+    menu->popup(m_list->viewport()->mapToGlobal(pos));
+}
+
+QMenu* HubWindow::createNoteMenu(qint64 id)
+{
+    auto* menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("NoteContextMenu"));
+
+    auto* open = menu->addAction(tr("Open"));
+    open->setObjectName(QStringLiteral("ContextOpen"));
+    connect(open, &QAction::triggered, this, [this, id] { openNote(id); });
+
+    const auto stored = m_service.note(id);
+    if (stored) {
+        auto* pin = menu->addAction(stored->pinned ? tr("Unpin") : tr("Pin"));
+        pin->setObjectName(QStringLiteral("ContextPin"));
+        connect(pin, &QAction::triggered, this, [this, id] { togglePinned(id); });
+    }
+
+    menu->addSeparator();
+    auto* remove = menu->addAction(tr("Delete"));
+    remove->setObjectName(QStringLiteral("ContextDelete"));
+    connect(remove, &QAction::triggered, this, [this, id] { requestDelete(id); });
+
+    return menu;
+}
+
+void HubWindow::togglePinned(qint64 id)
+{
+    const auto stored = m_service.note(id);
+    if (!stored)
+        return;
+
+    const bool pinned = !stored->pinned;
+    if (!m_service.setNotePinned(id, pinned)) {
+        if (m_service.hasError())
+            showError(m_service.lastError());
+        return;
+    }
+
+    if (NoteWindow* window = m_windows.value(id, nullptr)) {
+        Note changed = *stored;
+        changed.pinned = pinned;
+        window->reloadFromStorage(changed);
+    }
+    refresh();
+}
+
+void HubWindow::setDeleteConfirmation(std::function<bool(qint64)> confirm)
+{
+    m_confirmDelete = std::move(confirm);
+}
+
+bool HubWindow::confirmDelete(qint64 id)
+{
+    if (m_confirmDelete)
+        return m_confirmDelete(id);
+
+    const auto stored = m_service.note(id);
+    const QString title =
+        (stored && !stored->title().isEmpty()) ? stored->title() : tr("this note");
+
     const auto answer = QMessageBox::question(
-        this, tr("Delete note"), tr("Delete this note? This cannot be undone."),
+        this, tr("Delete note"), tr("Delete \"%1\"? This cannot be undone.").arg(title),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (answer == QMessageBox::Yes)
-        onDeleteRequested(id);
+    return answer == QMessageBox::Yes;
+}
+
+void HubWindow::requestDelete(qint64 id)
+{
+    // Close an open note first. A window with unsaved text asks its own question,
+    // and a refused close cancels the deletion too.
+    if (m_windows.contains(id)) {
+        m_windows.value(id)->close();
+        if (m_windows.contains(id))
+            return;
+    }
+
+    if (!confirmDelete(id))
+        return;
+
+    deleteNote(id);
+}
+
+void HubWindow::deleteNote(qint64 id)
+{
+    if (!m_service.deleteNote(id)) {
+        if (m_service.hasError())
+            showError(m_service.lastError());
+        return;
+    }
+    m_windows.remove(id);
+    refresh();
+}
+
+void HubWindow::onDeleteSelected()
+{
+    const qint64 id = selectedId();
+    if (id > 0)
+        requestDelete(id);
 }
 
 void HubWindow::onDeleteRequested(qint64 id)
 {
-    if (NoteWindow* window = m_windows.value(id, nullptr))
-        window->close();
-
-    if (!m_service.deleteNote(id) && m_service.hasError())
-        showError(m_service.lastError());
-
-    m_windows.remove(id);
-    refresh();
+    // The note window already asked the user, so delete without a second question.
+    if (NoteWindow* window = m_windows.value(id, nullptr)) {
+        m_windows.remove(id);
+        window->closeAfterDelete();
+    }
+    deleteNote(id);
 }
 
 void HubWindow::onNoteClosed(qint64 id)
 {
     m_windows.remove(id);
+    runEmptyNoteCleanup();
 }
 
-void HubWindow::onThemeToggled()
+void HubWindow::openSettings()
 {
-    ThemeManager::instance().toggleTheme();
+    SettingsDialog dialog(this);
+    connect(&dialog, &SettingsDialog::emptyNotesSettingChanged, this, [this](bool enabled) {
+        if (enabled)
+            runEmptyNoteCleanup();
+    });
+    dialog.exec();
+}
+
+void HubWindow::runEmptyNoteCleanup()
+{
+    if (!settings::deleteEmptyNotes())
+        return;
+
+    QSet<qint64> openNotes;
+    for (auto it = m_windows.constBegin(); it != m_windows.constEnd(); ++it)
+        openNotes.insert(it.key());
+
+    const EmptyNoteCleanup result = removeEmptyNotes(
+        m_service, openNotes, settings::emptyCleanupSince(), QDateTime::currentDateTimeUtc());
+
+    if (!result.removedIds.isEmpty())
+        refresh();
+    else if (!result.ok && !result.error.isEmpty())
+        showError(result.error);
 }
 
 void HubWindow::showError(const QString& message)

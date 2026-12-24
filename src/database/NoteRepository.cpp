@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QPair>
 #include <QSqlError>
@@ -130,6 +131,21 @@ void NoteRepository::open()
     pragma.exec(QStringLiteral("PRAGMA synchronous = NORMAL"));
     pragma.exec(QStringLiteral("PRAGMA busy_timeout = 5000"));
     pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+
+    protectFiles();
+}
+
+void NoteRepository::protectFiles() const
+{
+    // Notes are private. The database, the write ahead log and the shared memory
+    // file stay readable and writable for the owner only. A failure (for example
+    // on an exotic file system) must never stop the application.
+    const QFile::Permissions ownerOnly = QFile::ReadOwner | QFile::WriteOwner;
+    for (const QString& suffix : {QString(), QStringLiteral("-wal"), QStringLiteral("-shm")}) {
+        const QString path = m_databasePath + suffix;
+        if (QFileInfo::exists(path))
+            QFile::setPermissions(path, ownerOnly);
+    }
 }
 
 void NoteRepository::checkOpen() const
@@ -221,6 +237,8 @@ void NoteRepository::initialize()
         m_db.rollback();
         throw;
     }
+
+    protectFiles();
 }
 
 qint64 NoteRepository::createNote(const Note& note)
@@ -254,6 +272,7 @@ qint64 NoteRepository::createNote(const Note& note)
     const qint64 id = query.lastInsertId().toLongLong(&ok);
     if (!ok || id <= 0)
         throw DatabaseError(QStringLiteral("Inserting the note returned no valid id"));
+    protectFiles();
     return id;
 }
 
@@ -291,7 +310,73 @@ bool NoteRepository::updateNote(const Note& note)
 
     if (!query.exec())
         throwQueryError(query, QStringLiteral("Updating the note"));
+    protectFiles();
     return true;
+}
+
+bool NoteRepository::changeNote(qint64 id, const std::optional<QString>& text,
+                                const std::optional<QString>& tag)
+{
+    checkOpen();
+    if (id <= 0)
+        return false;
+
+    // Validate before the transaction, so a bad tag cannot even start a write.
+    if (tag)
+        validatedTag(*tag);
+
+    if (!m_db.transaction())
+        throw DatabaseError(
+            QStringLiteral("Cannot start the note change: %1").arg(m_db.lastError().text()));
+
+    bool found = false;
+    try {
+        auto stored = findNote(id);
+        if (!stored) {
+            m_db.rollback();
+            return false;
+        }
+
+        if (text)
+            stored->body = *text;
+        if (tag)
+            stored->tag = *tag;
+
+        found = updateNote(*stored);
+        if (!found) {
+            m_db.rollback();
+            return false;
+        }
+
+        if (!m_db.commit()) {
+            throw DatabaseError(
+                QStringLiteral("Cannot save the note change: %1").arg(m_db.lastError().text()));
+        }
+    } catch (...) {
+        m_db.rollback();
+        throw;
+    }
+
+    protectFiles();
+    return true;
+}
+
+bool NoteRepository::setNotePinned(qint64 id, bool pinned)
+{
+    checkOpen();
+    if (id <= 0)
+        return false;
+
+    QSqlQuery query(m_db);
+    query.prepare(
+        QStringLiteral("UPDATE notes SET pinned = :pinned, updated_at = :updated WHERE id = :id"));
+    query.bindValue(QStringLiteral(":pinned"), pinned ? 1 : 0);
+    query.bindValue(QStringLiteral(":updated"), serializeDate(QDateTime::currentDateTimeUtc()));
+    query.bindValue(QStringLiteral(":id"), id);
+    if (!query.exec())
+        throwQueryError(query, QStringLiteral("Changing the pin state"));
+    protectFiles();
+    return query.numRowsAffected() > 0;
 }
 
 bool NoteRepository::deleteNote(qint64 id)
@@ -305,6 +390,7 @@ bool NoteRepository::deleteNote(qint64 id)
     query.bindValue(QStringLiteral(":id"), id);
     if (!query.exec())
         throwQueryError(query, QStringLiteral("Deleting the note"));
+    protectFiles();
     return query.numRowsAffected() > 0;
 }
 

@@ -43,11 +43,22 @@ class NoteService : public QObject
     /// Change only the tag of a stored note.
     bool setNoteTag(qint64 id, const QString& tag);
 
+    /// Change text and/or tag in one database transaction. A null value leaves
+    /// that field as it is. A failure writes nothing.
+    bool changeNote(qint64 id, const std::optional<QString>& text = std::nullopt,
+                    const std::optional<QString>& tag = std::nullopt);
+
+    /// Change only the pin state of a stored note.
+    bool setNotePinned(qint64 id, bool pinned);
+
     bool deleteNote(qint64 id);
-    std::optional<Note> note(qint64 id) const;
-    QVector<Note> notes() const;
-    QVector<Note> searchNotes(const QString& term) const;
-    int noteCount() const;
+
+    /// Read methods. A storage failure never looks like an empty result: it
+    /// returns an empty value and sets lastError(). Callers must check hasError().
+    std::optional<Note> note(qint64 id);
+    QVector<Note> notes();
+    QVector<Note> searchNotes(const QString& term);
+    int noteCount();
 
     QString lastError() const { return m_lastError; }
     bool hasError() const { return !m_lastError.isEmpty(); }

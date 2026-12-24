@@ -7,14 +7,15 @@ tools use the same core.
 ```text
 src/
 ├── main.cpp              starts Qt, opens the database, starts the change server
-├── core/                 data directory and file locations
+├── core/                 data directory, file locations and permissions
 ├── models/               the Note value type
 ├── tags/                 TagRegistry: the one list of tags and their colors
-├── database/             SQLite schema, upgrade and queries (NoteRepository)
-├── services/             NoteService: error handling and change signals
+├── database/             SQLite schema, upgrade, queries (NoteRepository)
+├── services/             NoteService and the empty note cleanup service
+├── settings/             AppSettings: user preferences in QSettings
 ├── ipc/                  ChangeServer and notifyChange over a local socket
 ├── cli/                  CliRunner, pn, pn-new and pn-help entry points
-└── ui/                   HubWindow, NoteWindow, ThemeManager
+└── ui/                   HubWindow, NoteWindow, SettingsDialog, ThemeManager
 include/pinnote/          public headers, mirrored by folder
 resources/                stylesheet and application icon
 tests/                    Qt Test suites (QT_QPA_PLATFORM=offscreen)
@@ -23,12 +24,68 @@ packaging/                desktop file and Debian maintainer scripts
 
 ## Data flow
 
-1. `main.cpp` resolves `~/.local/share/pinnote/notes.db` and creates the folder.
-2. `NoteService` owns a `NoteRepository` and creates or upgrades the schema.
-3. `HubWindow` asks the service for notes and search results.
-4. `NoteWindow` edits one note and saves it with a short debounce (450 ms).
+1. `main.cpp` resolves `~/.local/share/pinnote/notes.db` and creates the folder
+   with mode `0700`.
+2. `NoteService` owns a `NoteRepository`, creates or upgrades the schema and
+   keeps the database and its WAL and SHM files at mode `0600`.
+3. `HubWindow` asks the service for notes and search results. After a read
+   failure it keeps the list on screen and shows the error instead of showing an
+   empty store.
+4. `NoteWindow` edits one note and saves it with a debounce (450 ms). Every new
+   edit restarts the timer. A failed save keeps the text, shows a status line
+   and retries.
 5. The service catches `DatabaseError`, keeps the last message and shows it in
    the interface. The text stays in the editor, so nothing is lost.
+
+## Reading notes and errors
+
+`NoteService::notes()`, `searchNotes()`, `note()` and `noteCount()` never hide a
+storage failure. On failure they return an empty result and set `lastError()`;
+callers check `hasError()`. A successful call clears the message. The CLI turns a
+read failure into exit code 4, and the GUI shows the error banner and keeps the
+last list.
+
+## Writing notes
+
+`pn set` uses one database transaction. `NoteRepository::changeNote()` validates
+the tag first, then reads, changes and writes the row, and rolls back on any
+failure. The tag is written before the transaction starts, so a bad tag cannot
+leave a half-applied change.
+
+## Settings
+
+`pinnote::settings` (`src/settings/AppSettings.cpp`) stores preferences with
+`QSettings`, outside the notes database: `notes/deleteEmptyNotes` and
+`notes/emptyCleanupSince`. The theme stays at `appearance/theme`, written by
+`ThemeManager` so older releases keep their value.
+
+Empty note cleanup lives in `src/services/NoteCleanupService.cpp` and is
+independent of the widgets. A note is deleted only when all of these hold:
+
+- the body is empty or only whitespace;
+- no note window has it open;
+- it was created more than the grace period ago (60 seconds);
+- its last change is later than `emptyCleanupSince`, the moment the user turned
+  the option on. Existing notes therefore stay.
+
+The caller passes the current time, so tests are deterministic.
+
+## Right-click menu
+
+The note list uses `Qt::CustomContextMenu`. `HubWindow::onListContextMenu()`
+takes the item under the pointer, makes it current, and opens a `QMenu` with
+Open, Pin or Unpin, and Delete. Pin writes only the pinned column. Delete asks
+for confirmation through `HubWindow::confirmDelete()`, which a test can replace.
+The note window has its own menu with the same actions.
+
+## Window decorations and the tag accent
+
+PinNote uses native decorations. Linux window managers draw the title bar, and
+the X11 and Wayland protocols give applications no portable way to recolor it.
+KWin has private rules, GNOME does not, and server-side decorated Wayland has no
+client control. PinNote therefore does not replace the native title bar. Instead
+every note window has a thin accent strip in the tag color, and the whole note
+body keeps the tag color. Both change at once when the tag changes.
 
 ## Tags
 
@@ -103,3 +160,5 @@ reloads on the socket signal, not on a timer.
 - Notes hold plain text. Rich text and images are not supported.
 - SQLite WAL keeps the database safe with several processes, but two windows
   showing the same note do not merge edits.
+- Native title bar color depends on the desktop. PinNote always keeps native
+  decorations and uses the in-window accent strip as the fallback.

@@ -1,12 +1,23 @@
 #include "pinnote/core/AppPaths.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 
 #include <stdexcept>
 
 namespace pinnote::paths {
+
+namespace {
+
+/// The data directory holds only PinNote user data, so only the owner may read it.
+void restrictDirectory(const QString& directory)
+{
+    QFile::setPermissions(directory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+}
+
+} // namespace
 
 QString dataDirectory()
 {
@@ -27,13 +38,15 @@ QString databaseFile()
 void ensureDataDirectory()
 {
     const QString dir = dataDirectory();
-    if (QFileInfo::exists(dir))
-        return;
 
-    if (!QDir().mkpath(dir)) {
+    if (!QFileInfo::exists(dir) && !QDir().mkpath(dir)) {
         throw std::runtime_error(
             QStringLiteral("Cannot create the PinNote data directory: %1").arg(dir).toStdString());
     }
+
+    // New and existing directories get 0700. A tighter mode for user data never
+    // breaks an existing database: SQLite only needs the owner to read and write.
+    restrictDirectory(dir);
 }
 
 } // namespace pinnote::paths

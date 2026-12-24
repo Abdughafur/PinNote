@@ -34,6 +34,15 @@ class NoteRepository
     /// Update an existing note. Returns false when the id does not exist.
     bool updateNote(const Note& note);
 
+    /// Change the text and/or the tag of a note in one transaction. A null
+    /// value leaves that field as it is. Returns false when the id does not
+    /// exist. Nothing is written when either change fails.
+    bool changeNote(qint64 id, const std::optional<QString>& text,
+                    const std::optional<QString>& tag);
+
+    /// Set only the pinned flag. Returns false when the id does not exist.
+    bool setNotePinned(qint64 id, bool pinned);
+
     /// Delete a note. Returns false when the id does not exist.
     bool deleteNote(qint64 id);
 
@@ -50,6 +59,8 @@ class NoteRepository
   private:
     void open();
     void checkOpen() const;
+    /// Owner read and write only, for the database and its WAL/SHM files.
+    void protectFiles() const;
     static QString newConnectionName();
     static QStringList columnNames();
     static Note readNote(const class QSqlQuery& query);

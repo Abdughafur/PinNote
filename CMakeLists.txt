@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(PinNote
-    VERSION 0.2.0
+    VERSION 0.2.1
     DESCRIPTION "Lightweight sticky notes for the Linux desktop"
     HOMEPAGE_URL "https://github.com/Abdughafur/PinNote"
     LANGUAGES CXX
@@ -28,6 +28,8 @@ add_library(pinnote_core STATIC
     src/models/Note.cpp
     src/database/NoteRepository.cpp
     src/services/NoteService.cpp
+    src/services/NoteCleanupService.cpp
+    src/settings/AppSettings.cpp
     src/tags/TagRegistry.cpp
     src/ipc/ChangeNotifier.cpp
     include/pinnote/core/AppPaths.h
@@ -35,6 +37,8 @@ add_library(pinnote_core STATIC
     include/pinnote/database/DatabaseError.h
     include/pinnote/database/NoteRepository.h
     include/pinnote/services/NoteService.h
+    include/pinnote/services/NoteCleanupService.h
+    include/pinnote/settings/AppSettings.h
     include/pinnote/tags/TagRegistry.h
     include/pinnote/ipc/ChangeNotifier.h
 )
@@ -49,9 +53,11 @@ qt_add_executable(pinnote
     src/main.cpp
     src/ui/HubWindow.cpp
     src/ui/NoteWindow.cpp
+    src/ui/SettingsDialog.cpp
     src/ui/ThemeManager.cpp
     include/pinnote/ui/HubWindow.h
     include/pinnote/ui/NoteWindow.h
+    include/pinnote/ui/SettingsDialog.h
     include/pinnote/ui/ThemeManager.h
 )
 qt_add_resources(pinnote "pinnote_assets"
@@ -108,6 +114,12 @@ target_compile_definitions(pn-help PRIVATE PINNOTE_VERSION="${PROJECT_VERSION}")
 # ---------------------------------------------------------------------------
 # Install rules with explicit permissions (never inherited from the checkout)
 # ---------------------------------------------------------------------------
+# Every directory the install step creates is 755, whatever the umask is.
+set(CMAKE_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
+    OWNER_READ OWNER_WRITE OWNER_EXECUTE
+    GROUP_READ GROUP_EXECUTE
+    WORLD_READ WORLD_EXECUTE)
+
 install(TARGETS pinnote pn pn-new pn-help
     RUNTIME DESTINATION bin
     PERMISSIONS
@@ -127,42 +139,59 @@ foreach(icon_size IN ITEMS 16 24 32 48 64 128 256)
         RENAME pinnote.png
         PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
 endforeach()
-install(FILES README.md LICENSE
+install(FILES README.md CHANGELOG.md LICENSE
     DESTINATION share/doc/pinnote
     PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
 
-# The checkout lives on a drive that reports 777 for every file. Normalize the
-# whole staging tree so the package always ships 755 directories, 755 binaries
-# and 644 data files, whatever the source modes are.
+# The checkout may live on a drive that reports 777 for every file. Normalize
+# the modes of the files and directories PinNote installs, addressed by their
+# exact paths. The install prefix itself and every unrelated system path stay
+# untouched.
 install(CODE [[
-    set(pinnote_root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
     set(pinnote_dir_access
         OWNER_READ OWNER_WRITE OWNER_EXECUTE
         GROUP_READ GROUP_EXECUTE
         WORLD_READ WORLD_EXECUTE)
     set(pinnote_file_access OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+    set(pinnote_root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
 
-    if(EXISTS "${pinnote_root}")
-        file(CHMOD "${pinnote_root}" PERMISSIONS ${pinnote_dir_access})
-    endif()
-    if(EXISTS "${pinnote_root}/bin")
-        file(CHMOD "${pinnote_root}/bin" PERMISSIONS ${pinnote_dir_access})
-    endif()
+    set(pinnote_directories
+        "${pinnote_root}/bin"
+        "${pinnote_root}/share/applications"
+        "${pinnote_root}/share/doc/pinnote"
+        "${pinnote_root}/share/icons/hicolor/scalable/apps")
+    set(pinnote_binaries
+        "${pinnote_root}/bin/pinnote"
+        "${pinnote_root}/bin/pn"
+        "${pinnote_root}/bin/pn-new"
+        "${pinnote_root}/bin/pn-help")
+    set(pinnote_documents
+        "${pinnote_root}/share/applications/pinnote.desktop"
+        "${pinnote_root}/share/doc/pinnote/README.md"
+        "${pinnote_root}/share/doc/pinnote/CHANGELOG.md"
+        "${pinnote_root}/share/doc/pinnote/LICENSE"
+        "${pinnote_root}/share/icons/hicolor/scalable/apps/pinnote.svg")
 
-    file(GLOB_RECURSE pinnote_dirs LIST_DIRECTORIES true "${pinnote_root}/*")
-    foreach(pinnote_dir IN LISTS pinnote_dirs)
-        if(IS_DIRECTORY "${pinnote_dir}")
-            file(CHMOD "${pinnote_dir}" PERMISSIONS ${pinnote_dir_access})
-        endif()
+    foreach(pinnote_icon_size IN ITEMS 16 24 32 48 64 128 256)
+        list(APPEND pinnote_directories
+            "${pinnote_root}/share/icons/hicolor/${pinnote_icon_size}x${pinnote_icon_size}/apps")
+        list(APPEND pinnote_documents
+            "${pinnote_root}/share/icons/hicolor/${pinnote_icon_size}x${pinnote_icon_size}/apps/pinnote.png")
     endforeach()
 
-    file(GLOB_RECURSE pinnote_files LIST_DIRECTORIES false "${pinnote_root}/*")
-    foreach(pinnote_file IN LISTS pinnote_files)
-        get_filename_component(pinnote_folder "${pinnote_file}" DIRECTORY)
-        if(pinnote_folder STREQUAL "${pinnote_root}/bin")
-            file(CHMOD "${pinnote_file}" PERMISSIONS ${pinnote_dir_access})
-        else()
-            file(CHMOD "${pinnote_file}" PERMISSIONS ${pinnote_file_access})
+    foreach(pinnote_directory IN LISTS pinnote_directories)
+        if(IS_DIRECTORY "${pinnote_directory}")
+            file(CHMOD "${pinnote_directory}" PERMISSIONS ${pinnote_dir_access})
+        endif()
+    endforeach()
+    foreach(pinnote_binary IN LISTS pinnote_binaries)
+        if(EXISTS "${pinnote_binary}")
+            file(CHMOD "${pinnote_binary}" PERMISSIONS ${pinnote_dir_access})
+        endif()
+    endforeach()
+    foreach(pinnote_document IN LISTS pinnote_documents)
+        if(EXISTS "${pinnote_document}")
+            file(CHMOD "${pinnote_document}" PERMISSIONS ${pinnote_file_access})
         endif()
     endforeach()
 ]])
@@ -215,9 +244,11 @@ set_tests_properties(note_window PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscre
 add_executable(tst_gui_sync tests/test_gui_sync.cpp
     src/ui/HubWindow.cpp
     src/ui/NoteWindow.cpp
+    src/ui/SettingsDialog.cpp
     src/ui/ThemeManager.cpp
     include/pinnote/ui/HubWindow.h
     include/pinnote/ui/NoteWindow.h
+    include/pinnote/ui/SettingsDialog.h
     include/pinnote/ui/ThemeManager.h
 )
 target_link_libraries(tst_gui_sync PRIVATE pinnote_core Qt6::Widgets Qt6::Test)
@@ -246,6 +277,48 @@ add_executable(tst_sync tests/test_sync.cpp)
 target_link_libraries(tst_sync PRIVATE pinnote_core Qt6::Test Qt6::Network)
 add_test(NAME sync COMMAND tst_sync)
 set_tests_properties(sync PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(tst_settings tests/test_settings.cpp
+    src/ui/SettingsDialog.cpp
+    src/ui/ThemeManager.cpp
+    include/pinnote/ui/SettingsDialog.h
+    include/pinnote/ui/ThemeManager.h
+)
+target_link_libraries(tst_settings PRIVATE pinnote_core Qt6::Widgets Qt6::Test)
+qt_add_resources(tst_settings "pinnote_settings_assets"
+    PREFIX "/"
+    BASE "resources"
+    FILES resources/styles/app.qss
+)
+add_test(NAME settings COMMAND tst_settings)
+set_tests_properties(settings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(tst_context_menu tests/test_context_menu.cpp
+    src/ui/HubWindow.cpp
+    src/ui/NoteWindow.cpp
+    src/ui/SettingsDialog.cpp
+    src/ui/ThemeManager.cpp
+    include/pinnote/ui/HubWindow.h
+    include/pinnote/ui/NoteWindow.h
+    include/pinnote/ui/SettingsDialog.h
+    include/pinnote/ui/ThemeManager.h
+)
+target_link_libraries(tst_context_menu PRIVATE pinnote_core Qt6::Widgets Qt6::Test)
+qt_add_resources(tst_context_menu "pinnote_menu_assets"
+    PREFIX "/"
+    BASE "resources"
+    FILES
+        resources/styles/app.qss
+        resources/icons/png/pinnote-16.png
+        resources/icons/png/pinnote-24.png
+        resources/icons/png/pinnote-32.png
+        resources/icons/png/pinnote-48.png
+        resources/icons/png/pinnote-64.png
+        resources/icons/png/pinnote-128.png
+        resources/icons/png/pinnote-256.png
+)
+add_test(NAME context_menu COMMAND tst_context_menu)
+set_tests_properties(context_menu PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # ---------------------------------------------------------------------------
 # Debian packaging (CPack)

@@ -77,14 +77,22 @@ bool NoteService::updateNote(const Note& note)
 
 bool NoteService::setNoteText(qint64 id, const QString& text)
 {
+    return changeNote(id, text, std::nullopt);
+}
+
+bool NoteService::setNoteTag(qint64 id, const QString& tag)
+{
+    return changeNote(id, std::nullopt, tag);
+}
+
+bool NoteService::changeNote(qint64 id, const std::optional<QString>& text,
+                             const std::optional<QString>& tag)
+{
+    if (tag && !validateTag(*tag))
+        return false;
+
     try {
-        auto stored = m_repository->findNote(id);
-        if (!stored) {
-            fail(QStringLiteral("This note no longer exists."));
-            return false;
-        }
-        stored->body = text;
-        if (!m_repository->updateNote(*stored)) {
+        if (!m_repository->changeNote(id, text, tag)) {
             fail(QStringLiteral("This note no longer exists."));
             return false;
         }
@@ -97,19 +105,10 @@ bool NoteService::setNoteText(qint64 id, const QString& text)
     }
 }
 
-bool NoteService::setNoteTag(qint64 id, const QString& tag)
+bool NoteService::setNotePinned(qint64 id, bool pinned)
 {
-    if (!validateTag(tag))
-        return false;
-
     try {
-        auto stored = m_repository->findNote(id);
-        if (!stored) {
-            fail(QStringLiteral("This note no longer exists."));
-            return false;
-        }
-        stored->tag = tag;
-        if (!m_repository->updateNote(*stored)) {
+        if (!m_repository->setNotePinned(id, pinned)) {
             fail(QStringLiteral("This note no longer exists."));
             return false;
         }
@@ -139,38 +138,50 @@ bool NoteService::deleteNote(qint64 id)
     }
 }
 
-std::optional<Note> NoteService::note(qint64 id) const
+std::optional<Note> NoteService::note(qint64 id)
 {
     try {
-        return m_repository->findNote(id);
-    } catch (const DatabaseError&) {
+        auto stored = m_repository->findNote(id);
+        clearError();
+        return stored;
+    } catch (const DatabaseError& error) {
+        fail(error.message());
         return std::nullopt;
     }
 }
 
-QVector<Note> NoteService::notes() const
+QVector<Note> NoteService::notes()
 {
     try {
-        return m_repository->notes();
-    } catch (const DatabaseError&) {
+        QVector<Note> stored = m_repository->notes();
+        clearError();
+        return stored;
+    } catch (const DatabaseError& error) {
+        fail(error.message());
         return {};
     }
 }
 
-QVector<Note> NoteService::searchNotes(const QString& term) const
+QVector<Note> NoteService::searchNotes(const QString& term)
 {
     try {
-        return m_repository->searchNotes(term);
-    } catch (const DatabaseError&) {
+        QVector<Note> stored = m_repository->searchNotes(term);
+        clearError();
+        return stored;
+    } catch (const DatabaseError& error) {
+        fail(error.message());
         return {};
     }
 }
 
-int NoteService::noteCount() const
+int NoteService::noteCount()
 {
     try {
-        return m_repository->noteCount();
-    } catch (const DatabaseError&) {
+        const int count = m_repository->noteCount();
+        clearError();
+        return count;
+    } catch (const DatabaseError& error) {
+        fail(error.message());
         return 0;
     }
 }
