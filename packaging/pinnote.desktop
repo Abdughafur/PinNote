@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=PinNote
+GenericName=Sticky Notes
+Comment=Keep quick notes on your desktop
+Exec=pinnote
+Icon=pinnote
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=notes;sticky;memo;pin;
+StartupNotify=true
+StartupWMClass=pinnote

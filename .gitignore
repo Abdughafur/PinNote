@@ -1,0 +1,119 @@
+```gitignore
+# ==========================================
+# PinNote - Git Ignore
+# ==========================================
+
+# Build directories
+/build/
+/cmake-build-*/
+/out/
+/dist/
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Makefile
+build.ninja
+.ninja_deps
+.ninja_log
+compile_commands.json
+install_manifest.txt
+
+# Generated CMake files
+*.cmake.user
+*.cmake.user.*
+CMakeUserPresets.json
+
+# Qt / Qt Creator
+.qt/
+.qmake.stash
+*.pro.user
+*.pro.user.*
+*.qbs.user
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+
+# Qt AutoMoc / AutoUIC
+*_autogen/
+*_autogen.dir/
+
+# Compiled binaries and objects
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+*.class
+
+# Debug symbols
+*.pdb
+*.ilk
+*.dSYM/
+
+# Test outputs
+Testing/
+test-results/
+coverage/
+*.gcda
+*.gcno
+*.profraw
+*.profdata
+
+# Packaging artifacts
+*.deb
+*.rpm
+*.AppImage
+*.tar.gz
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.orig
+*.cache
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Database runtime files
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Backup files
+*.backup
+*.old
+
+# Keep important project files
+!README.md
+!LICENSE
+!CMakeLists.txt
+!docs/
+!include/
+!src/
+!tests/
+!resources/
+!packaging/
+!logo.png
+

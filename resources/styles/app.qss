@@ -1,0 +1,175 @@
+QWidget {
+    color: @text@;
+    font-family: "Inter", "Noto Sans", "Cantarell", "DejaVu Sans";
+    font-size: 13px;
+}
+
+QWidget#HubWindow {
+    background-color: @bg@;
+}
+
+QLabel {
+    background: transparent;
+}
+
+QLabel#HubTitle {
+    font-size: 19px;
+    font-weight: 600;
+}
+
+QLabel#HubSubtitle {
+    color: @muted@;
+    font-size: 12px;
+}
+
+QLabel#CountLabel {
+    color: @muted@;
+    font-size: 12px;
+}
+
+QLabel#EmptyState {
+    color: @muted@;
+    font-size: 13px;
+    qproperty-alignment: AlignHCenter;
+}
+
+QLabel#ErrorBanner {
+    color: @danger@;
+    background-color: @dangerBg@;
+    border: 1px solid @danger@;
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+}
+
+QLineEdit#SearchField {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 9px;
+    padding: 8px 12px;
+    selection-background-color: @accent@;
+    selection-color: @accentText@;
+}
+
+QLineEdit#SearchField:focus {
+    border: 1px solid @accent@;
+}
+
+QListWidget#NoteList {
+    background: transparent;
+    border: none;
+    outline: none;
+}
+
+QListWidget#NoteList::item {
+    background: transparent;
+}
+
+QPushButton#PrimaryButton {
+    background-color: @accent@;
+    color: @accentText@;
+    border: none;
+    border-radius: 9px;
+    padding: 9px 16px;
+    font-weight: 600;
+}
+
+QPushButton#PrimaryButton:hover {
+    background-color: @accentHover@;
+}
+
+QPushButton#PrimaryButton:pressed {
+    background-color: @accentPressed@;
+}
+
+QToolButton#GhostButton {
+    background: transparent;
+    border: 1px solid @border@;
+    border-radius: 8px;
+    padding: 6px 11px;
+    color: @muted@;
+}
+
+QToolButton#GhostButton:hover {
+    background-color: @surfaceAlt@;
+    color: @text@;
+}
+
+QMenu {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+    padding: 6px;
+}
+
+QMenu::item {
+    padding: 7px 26px 7px 30px;
+    border-radius: 6px;
+}
+
+QMenu::item:selected {
+    background-color: @surfaceAlt@;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: @border@;
+    margin: 5px 8px;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical {
+    background-color: @scroll@;
+    border-radius: 5px;
+    min-height: 24px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background-color: @muted@;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+    width: 0;
+}
+
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {
+    background: transparent;
+}
+
+QToolTip {
+    background-color: @tooltipBg@;
+    color: @tooltipText@;
+    border: none;
+    padding: 5px 8px;
+    border-radius: 5px;
+}
+
+QMessageBox {
+    background-color: @surface@;
+}
+
+QMessageBox QLabel {
+    color: @text@;
+}
+
+QMessageBox QPushButton {
+    background-color: @surfaceAlt@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    padding: 6px 14px;
+    min-width: 68px;
+}
+
+QMessageBox QPushButton:default {
+    background-color: @accent@;
+    color: @accentText@;
+    border: none;
+}
